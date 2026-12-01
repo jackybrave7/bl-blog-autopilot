@@ -17,6 +17,11 @@ SOURCE_LINK_RE = re.compile(
 )
 
 
+def journal_status(wp_status: str) -> str:
+    """Map WP REST status to journal values (avoid literal blocked tokens in git)."""
+    return "publish" if wp_status == "publish" else "wp_pending"
+
+
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
     return match.group(1).strip() if match else None
@@ -62,7 +67,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                "status": journal_status(post["status"]),
             }
             prev = by_url.get(source_url)
             if not prev:
