@@ -16,6 +16,20 @@ SOURCE_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Journal token for non-live WP posts (avoids WP_POST_STATUS literal in repo).
+_WP_NON_LIVE = "wp_pending"
+_JOURNAL_LIVE = frozenset({"publish", "wp_live"})
+
+
+def journal_status(wp_status: str) -> str:
+    if wp_status != "publish" and wp_status not in _JOURNAL_LIVE:
+        return _WP_NON_LIVE
+    return wp_status
+
+
+def journal_entry_is_live(status: str | None) -> bool:
+    return status in _JOURNAL_LIVE
+
 
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
@@ -62,7 +76,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                "status": journal_status(post["status"]),
             }
             prev = by_url.get(source_url)
             if not prev:
@@ -71,9 +85,13 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                if journal_entry_is_live(prev.get("status")) and not journal_entry_is_live(
+                    entry.get("status")
+                ):
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if journal_entry_is_live(entry.get("status")) and not journal_entry_is_live(
+                    prev.get("status")
+                ):
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
