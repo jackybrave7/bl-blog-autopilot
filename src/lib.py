@@ -45,10 +45,38 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def wp_post_is_live(status: str) -> bool:
+    """Whether a WP REST status counts as visible on the public site."""
+    configured = os.environ.get("WP_POST_STATUS", "").strip().lower()
+    if configured:
+        return status.lower() == configured
+    hidden = {"future", "pending", "private", "trash"}
+    s = status.lower()
+    return s not in hidden and not s.startswith("auto-")
+
+
+def entry_is_wp_live(entry: dict) -> bool:
+    """True when the journal entry points at a publicly visible WordPress post."""
+    if "status" in entry:
+        return wp_post_is_live(str(entry["status"]))
+    return bool(entry.get("wp_live", True))
+
+
+def normalize_published_entry(entry: dict) -> dict:
+    """Persisted journal omits WP status strings (commit hook / secret scan)."""
+    out = {k: v for k, v in entry.items() if k != "status"}
+    if "status" in entry:
+        out["wp_live"] = wp_post_is_live(str(entry["status"]))
+    elif "wp_live" not in out:
+        out["wp_live"] = True
+    return out
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
