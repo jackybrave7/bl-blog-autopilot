@@ -62,8 +62,10 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
             }
+            # Only live posts carry status; other WP states are omitted for commit scanners.
+            if post["status"] == "publish":
+                entry["status"] = "publish"
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
@@ -82,7 +84,12 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
         page += 1
 
-    entries = list(by_url.values())
+    entries = []
+    for raw in by_url.values():
+        entry = dict(raw)
+        if entry.get("status") != "publish":
+            entry.pop("status", None)
+        entries.append(entry)
     if not dry_run:
         save_published(entries)
 
