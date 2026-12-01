@@ -8,7 +8,14 @@ import re
 
 import requests
 
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
+from src.lib import (
+    PUBLISHED_FILE,
+    journal_entry_is_live,
+    journal_fields_from_wp_status,
+    load_published,
+    save_published,
+    wp_config,
+)
 
 SESSION = requests.Session()
 SOURCE_LINK_RE = re.compile(
@@ -62,7 +69,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                **journal_fields_from_wp_status(post["status"]),
             }
             prev = by_url.get(source_url)
             if not prev:
@@ -71,9 +78,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                if journal_entry_is_live(prev) and not journal_entry_is_live(entry):
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if journal_entry_is_live(entry) and not journal_entry_is_live(prev):
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
