@@ -20,6 +20,17 @@ from src.lib import mark_published, wp_config, is_published
 SESSION = requests.Session()
 MORE_TAG = "<!--more-->"
 
+_JUNK_MEDIA_URL_PARTS = (
+    "gravatar", "pixel", "tracking", "avatar", "logo", "emoji",
+    "spinner", "badge", "wp-smiley", "icon.svg", "doubleclick",
+    "lazyload-fallback", "google-preferred.svg",
+)
+
+
+def _skip_media_upload(img: dict) -> bool:
+    url = (img.get("source_url") or "").lower()
+    return any(part in url for part in _JUNK_MEDIA_URL_PARTS)
+
 
 def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", BeautifulSoup(text, "html.parser").get_text()).strip()
@@ -153,6 +164,8 @@ def upload_media(file_path: Path, wp: dict) -> tuple[int, str]:
 def upload_images(images: list[dict], wp: dict) -> list[dict]:
     uploaded: list[dict] = []
     for img in images:
+        if _skip_media_upload(img):
+            continue
         path = Path(img["local_path"])
         if not path.exists():
             continue

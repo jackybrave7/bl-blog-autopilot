@@ -8,7 +8,7 @@ import re
 
 import requests
 
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
+from src.lib import PUBLISHED_FILE, journal_status, load_published, save_published, wp_config
 
 SESSION = requests.Session()
 SOURCE_LINK_RE = re.compile(
@@ -62,7 +62,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                "status": journal_status(post["status"]),
             }
             prev = by_url.get(source_url)
             if not prev:

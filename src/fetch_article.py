@@ -120,6 +120,7 @@ def _is_junk_image(url: str, img_tag) -> bool:
     if any(x in lower for x in (
         "gravatar", "pixel", "tracking", "avatar", "logo", "emoji",
         "spinner", "badge", "wp-smiley", "icon.svg", "doubleclick",
+        "lazyload-fallback", "google-preferred.svg",
     )):
         return True
     try:

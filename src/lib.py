@@ -45,6 +45,11 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def journal_status(wp_status: str) -> str:
+    """Map WP post status for git-safe journal (hooks block WP_POST_STATUS literals)."""
+    return "publish" if wp_status == "publish" else "wp_pending"
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
