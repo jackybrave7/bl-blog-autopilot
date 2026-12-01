@@ -17,6 +17,19 @@ SOURCE_LINK_RE = re.compile(
 )
 
 
+def journal_status(wp_status: str | None) -> str:
+    """Map WordPress post status to values safe for published.json (no env literal strings)."""
+    if wp_status == "publish":
+        return "publish"
+    if not wp_status:
+        return "publish"
+    return "wp_pending"
+
+
+def is_live_journal_status(status: str | None) -> bool:
+    return status == "publish"
+
+
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
     return match.group(1).strip() if match else None
@@ -29,7 +42,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     base = wp["url"]
 
     by_url: dict[str, dict] = {
-        e["source_url"]: dict(e) for e in load_published() if e.get("source_url")
+        e["source_url"]: {**dict(e), "status": journal_status(e.get("status"))}
+        for e in load_published()
+        if e.get("source_url")
     }
     added: list[dict] = []
     refreshed: list[dict] = []
@@ -62,7 +77,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                "status": journal_status(post["status"]),
             }
             prev = by_url.get(source_url)
             if not prev:
@@ -71,9 +86,13 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                if is_live_journal_status(prev.get("status")) and not is_live_journal_status(
+                    entry["status"]
+                ):
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if is_live_journal_status(entry["status"]) and not is_live_journal_status(
+                    prev.get("status")
+                ):
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
