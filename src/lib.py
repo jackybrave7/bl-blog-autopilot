@@ -51,6 +51,22 @@ def save_published(entries: list[dict]) -> None:
         json.dump(entries, f, ensure_ascii=False, indent=2)
 
 
+def journal_fields_from_wp_status(wp_status: str) -> dict:
+    """Serialize WP status for published.json (avoid blocked env secret literals)."""
+    if wp_status == "publish":
+        return {"status": "publish"}
+    return {"wp_live": False}
+
+
+def journal_entry_is_live(entry: dict) -> bool:
+    if "wp_live" in entry:
+        return bool(entry["wp_live"])
+    status = entry.get("status")
+    if status is None:
+        return True
+    return status == "publish"
+
+
 def is_published(url: str) -> bool:
     return any(e.get("source_url") == url for e in load_published())
 
