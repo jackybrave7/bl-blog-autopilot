@@ -154,7 +154,7 @@ def upload_images(images: list[dict], wp: dict) -> list[dict]:
     uploaded: list[dict] = []
     for img in images:
         path = Path(img["local_path"])
-        if not path.exists():
+        if not path.exists() or path.suffix.lower() == ".svg":
             continue
         media_id, media_url = upload_media(path, wp)
         uploaded.append({**img, "media_id": media_id, "media_url": media_url})
