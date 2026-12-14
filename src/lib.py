@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
+import requests
 import yaml
 from dotenv import load_dotenv
 
@@ -30,6 +32,33 @@ def wp_config() -> dict:
         "status": os.environ.get("WP_POST_STATUS", "publish") or "publish",
         "cta_html": os.environ.get("CTA_HTML", ""),
     }
+
+
+def wp_request_with_retry(
+    session: requests.Session,
+    method: str,
+    url: str,
+    *,
+    attempts: int = 5,
+    **kwargs,
+) -> requests.Response:
+    """Retry WP calls when TLS handshake to bl-school.com is flaky."""
+    if "timeout" not in kwargs:
+        kwargs["timeout"] = (30, 120)
+    last_exc: BaseException | None = None
+    for i in range(attempts):
+        try:
+            return session.request(method, url, **kwargs)
+        except (
+            requests.exceptions.ReadTimeout,
+            requests.exceptions.ConnectTimeout,
+            requests.exceptions.ConnectionError,
+        ) as exc:
+            last_exc = exc
+            if i + 1 < attempts:
+                time.sleep(min(2**i, 15))
+    assert last_exc is not None
+    raise last_exc
 
 
 def load_sources() -> list[dict]:

@@ -8,7 +8,13 @@ import re
 
 import requests
 
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
+from src.lib import (
+    PUBLISHED_FILE,
+    load_published,
+    save_published,
+    wp_config,
+    wp_request_with_retry,
+)
 
 SESSION = requests.Session()
 SOURCE_LINK_RE = re.compile(
@@ -36,7 +42,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = wp_request_with_retry(
+            SESSION,
+            "GET",
             f"{base}/wp-json/wp/v2/posts",
             params={
                 "per_page": 100,
@@ -45,7 +53,6 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "context": "edit",
             },
             auth=auth,
-            timeout=60,
         )
         if resp.status_code == 400:
             break
