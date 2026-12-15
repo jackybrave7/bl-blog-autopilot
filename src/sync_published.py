@@ -5,12 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import ConnectionError, ReadTimeout, SSLError
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
-SESSION = requests.Session()
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -20,6 +21,29 @@ SOURCE_LINK_RE = re.compile(
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
     return match.group(1).strip() if match else None
+
+
+def _wp_get_with_retry(url: str, *, auth: tuple[str, str], params: dict) -> requests.Response:
+    """WordPress on bl-school.com often drops TLS mid-handshake; retry until stable."""
+    last_err: Exception | None = None
+    for attempt in range(25):
+        session = requests.Session()
+        try:
+            return session.get(
+                url,
+                params=params,
+                auth=auth,
+                timeout=25,
+                headers={"Connection": "close"},
+            )
+        except (SSLError, ConnectionError, ReadTimeout) as err:
+            last_err = err
+            if attempt < 24:
+                time.sleep(2)
+        finally:
+            session.close()
+    assert last_err is not None
+    raise last_err
 
 
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
@@ -36,16 +60,15 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = _wp_get_with_retry(
             f"{base}/wp-json/wp/v2/posts",
+            auth=auth,
             params={
                 "per_page": 100,
                 "page": page,
                 "status": "any",
                 "context": "edit",
             },
-            auth=auth,
-            timeout=60,
         )
         if resp.status_code == 400:
             break
