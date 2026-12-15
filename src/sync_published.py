@@ -5,12 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import ConnectionError, ReadTimeout, Timeout
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
-SESSION = requests.Session()
+WP_GET_RETRIES = 6
+WP_GET_BACKOFF_S = (1, 2, 3, 5, 8)
+WP_GET_TIMEOUT = (15, 90)
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -20,6 +24,24 @@ SOURCE_LINK_RE = re.compile(
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
     return match.group(1).strip() if match else None
+
+
+def wp_get_with_retry(url: str, **kwargs) -> requests.Response:
+    """WP on www.bl-school.com often drops the first TLS handshake from cloud agents."""
+    headers = dict(kwargs.pop("headers", {}))
+    headers.setdefault("Connection", "close")
+    last_err: Exception | None = None
+    kwargs.setdefault("timeout", WP_GET_TIMEOUT)
+    for attempt in range(WP_GET_RETRIES):
+        try:
+            with requests.Session() as session:
+                return session.get(url, headers=headers, **kwargs)
+        except (Timeout, ReadTimeout, ConnectionError) as exc:
+            last_err = exc
+            if attempt + 1 < WP_GET_RETRIES:
+                time.sleep(WP_GET_BACKOFF_S[min(attempt, len(WP_GET_BACKOFF_S) - 1)])
+    assert last_err is not None
+    raise last_err
 
 
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
@@ -36,7 +58,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = wp_get_with_retry(
             f"{base}/wp-json/wp/v2/posts",
             params={
                 "per_page": 100,
@@ -45,7 +67,6 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "context": "edit",
             },
             auth=auth,
-            timeout=60,
         )
         if resp.status_code == 400:
             break
