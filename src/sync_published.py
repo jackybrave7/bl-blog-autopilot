@@ -5,12 +5,38 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import ConnectionError, ReadTimeout, Timeout
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
 SESSION = requests.Session()
+_WP_GET_RETRIES = 6
+_WP_GET_BACKOFF_S = 5
+
+
+def _wp_get(url: str, *, auth: tuple[str, str], params: dict | None = None) -> requests.Response:
+    """GET with retries — bl-school REST often stalls on keep-alive / slow TLS."""
+    last_exc: Exception | None = None
+    for attempt in range(_WP_GET_RETRIES):
+        try:
+            return SESSION.get(
+                url,
+                params=params,
+                auth=auth,
+                timeout=90,
+                headers={"Connection": "close"},
+            )
+        except (Timeout, ReadTimeout, ConnectionError) as exc:
+            last_exc = exc
+            if attempt + 1 >= _WP_GET_RETRIES:
+                break
+            time.sleep(_WP_GET_BACKOFF_S * (attempt + 1))
+    raise last_exc  # type: ignore[misc]
+
+
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -36,16 +62,15 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = _wp_get(
             f"{base}/wp-json/wp/v2/posts",
+            auth=auth,
             params={
                 "per_page": 100,
                 "page": page,
                 "status": "any",
                 "context": "edit",
             },
-            auth=auth,
-            timeout=60,
         )
         if resp.status_code == 400:
             break
