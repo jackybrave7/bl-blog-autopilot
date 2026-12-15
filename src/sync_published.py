@@ -5,12 +5,40 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import RequestException
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
 SESSION = requests.Session()
+SESSION.headers.setdefault("Connection", "close")
+
+_WP_GET_RETRIES = 5
+_WP_GET_BACKOFF_S = 3.0
+
+
+def _wp_get(url: str, *, auth: tuple[str, str], params: dict, timeout: int = 90) -> requests.Response:
+    last_err: Exception | None = None
+    for attempt in range(_WP_GET_RETRIES):
+        try:
+            resp = SESSION.get(
+                url,
+                params=params,
+                auth=auth,
+                timeout=timeout,
+                headers={"Connection": "close"},
+            )
+            return resp
+        except RequestException as err:
+            last_err = err
+            if attempt + 1 < _WP_GET_RETRIES:
+                time.sleep(_WP_GET_BACKOFF_S * (attempt + 1))
+    assert last_err is not None
+    raise last_err
+
+
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -36,16 +64,15 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = _wp_get(
             f"{base}/wp-json/wp/v2/posts",
+            auth=auth,
             params={
                 "per_page": 100,
                 "page": page,
                 "status": "any",
                 "context": "edit",
             },
-            auth=auth,
-            timeout=60,
         )
         if resp.status_code == 400:
             break
