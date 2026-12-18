@@ -11,6 +11,9 @@ import requests
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
 SESSION = requests.Session()
+# bl-school.com TLS handshake is often slow from cloud VMs; 60s single timeout flakes.
+WP_TIMEOUT = (120, 120)
+WP_MAX_ATTEMPTS = 3
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -36,17 +39,28 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
-            f"{base}/wp-json/wp/v2/posts",
-            params={
-                "per_page": 100,
-                "page": page,
-                "status": "any",
-                "context": "edit",
-            },
-            auth=auth,
-            timeout=60,
-        )
+        last_err: Exception | None = None
+        resp = None
+        for attempt in range(WP_MAX_ATTEMPTS):
+            try:
+                resp = SESSION.get(
+                    f"{base}/wp-json/wp/v2/posts",
+                    params={
+                        "per_page": 100,
+                        "page": page,
+                        "status": "any",
+                        "context": "edit",
+                    },
+                    auth=auth,
+                    timeout=WP_TIMEOUT,
+                )
+                break
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                last_err = exc
+                if attempt + 1 >= WP_MAX_ATTEMPTS:
+                    raise
+        if resp is None:
+            raise last_err  # type: ignore[misc]
         if resp.status_code == 400:
             break
         resp.raise_for_status()
