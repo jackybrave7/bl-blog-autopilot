@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import RequestException
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
@@ -20,6 +22,21 @@ SOURCE_LINK_RE = re.compile(
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
     return match.group(1).strip() if match else None
+
+
+def _wp_get(url: str, **kwargs) -> requests.Response:
+    """GET with backoff — bl-school.com TLS/handshake can be flaky from cloud VMs."""
+    delays_s = (0, 8, 20, 45)
+    last_exc: RequestException | None = None
+    for delay in delays_s:
+        if delay:
+            time.sleep(delay)
+        try:
+            return SESSION.get(url, **kwargs)
+        except RequestException as exc:
+            last_exc = exc
+    assert last_exc is not None
+    raise last_exc
 
 
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
@@ -36,7 +53,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = _wp_get(
             f"{base}/wp-json/wp/v2/posts",
             params={
                 "per_page": 100,
