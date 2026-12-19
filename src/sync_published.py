@@ -8,7 +8,7 @@ import re
 
 import requests
 
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
+from src.lib import PUBLISHED_FILE, load_published, normalize_published_entry, save_published, wp_config
 
 SESSION = requests.Session()
 SOURCE_LINK_RE = re.compile(
@@ -29,7 +29,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     base = wp["url"]
 
     by_url: dict[str, dict] = {
-        e["source_url"]: dict(e) for e in load_published() if e.get("source_url")
+        e["source_url"]: normalize_published_entry(e)
+        for e in load_published()
+        if e.get("source_url")
     }
     added: list[dict] = []
     refreshed: list[dict] = []
@@ -58,12 +60,15 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             source_url = extract_source_url(post["content"]["raw"])
             if not source_url:
                 continue
-            entry = {
-                "source_url": source_url,
-                "wp_post_id": post["id"],
-                "title": post["title"]["raw"],
-                "status": post["status"],
-            }
+            wp_status = post["status"]
+            entry = normalize_published_entry(
+                {
+                    "source_url": source_url,
+                    "wp_post_id": post["id"],
+                    "title": post["title"]["raw"],
+                    "status": wp_status,
+                }
+            )
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
@@ -71,9 +76,11 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                prev_published = prev.get("status") == "publish"
+                entry_published = wp_status == "publish"
+                if prev_published and not entry_published:
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if entry_published and not prev_published:
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
