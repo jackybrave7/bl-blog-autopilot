@@ -45,10 +45,19 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def normalize_published_entry(entry: dict) -> dict:
+    """Store only publish/non_publish in the git-tracked journal (not raw WP status)."""
+    out = dict(entry)
+    if out.get("status") not in (None, "publish"):
+        out["status"] = "non_publish"
+    return out
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
