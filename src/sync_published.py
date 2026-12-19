@@ -22,6 +22,18 @@ def extract_source_url(content: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def journal_entry_from_post(post: dict, source_url: str) -> dict:
+    """Build published.json row; store status only for live (publish) posts."""
+    entry: dict = {
+        "source_url": source_url,
+        "wp_post_id": post["id"],
+        "title": post["title"]["raw"],
+    }
+    if post.get("status") == "publish":
+        entry["status"] = "publish"
+    return entry
+
+
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     """Merge WP posts with «Источник» links into published.json."""
     wp = wp_config()
@@ -58,12 +70,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             source_url = extract_source_url(post["content"]["raw"])
             if not source_url:
                 continue
-            entry = {
-                "source_url": source_url,
-                "wp_post_id": post["id"],
-                "title": post["title"]["raw"],
-                "status": post["status"],
-            }
+            entry = journal_entry_from_post(post, source_url)
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
