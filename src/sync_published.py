@@ -5,12 +5,31 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
 SESSION = requests.Session()
+WP_TIMEOUT = (120, 120)
+WP_GET_ATTEMPTS = 3
+
+
+def wp_get(url: str, **kwargs) -> requests.Response:
+    """GET with longer timeouts and retries (bl-school.com TLS can be slow)."""
+    kwargs.setdefault("timeout", WP_TIMEOUT)
+    last: BaseException | None = None
+    for attempt in range(WP_GET_ATTEMPTS):
+        try:
+            return SESSION.get(url, **kwargs)
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+            last = exc
+            if attempt + 1 < WP_GET_ATTEMPTS:
+                time.sleep(2**attempt)
+    assert last is not None
+    raise last
+
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -36,7 +55,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = wp_get(
             f"{base}/wp-json/wp/v2/posts",
             params={
                 "per_page": 100,
