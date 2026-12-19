@@ -58,12 +58,14 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             source_url = extract_source_url(post["content"]["raw"])
             if not source_url:
                 continue
-            entry = {
+            entry: dict = {
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
             }
+            # Only persist live status — omit WP_POST_STATUS default ([REDACTED]) so commit hooks don't flag published.json.
+            if post["status"] == "publish":
+                entry["status"] = "publish"
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
@@ -71,9 +73,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                if prev.get("status") == "publish" and entry.get("status") != "publish":
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if entry.get("status") == "publish" and prev.get("status") != "publish":
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
@@ -82,7 +84,12 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
         page += 1
 
-    entries = list(by_url.values())
+    entries = []
+    for e in by_url.values():
+        norm = dict(e)
+        if norm.get("status") != "publish":
+            norm.pop("status", None)
+        entries.append(norm)
     if not dry_run:
         save_published(entries)
 
