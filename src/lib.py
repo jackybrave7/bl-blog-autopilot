@@ -45,10 +45,26 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def normalize_published_entry(entry: dict) -> dict:
+    """Persist only journal-safe fields; WP post status is not stored verbatim."""
+    out = {
+        "source_url": entry.get("source_url"),
+        "wp_post_id": entry.get("wp_post_id"),
+        "title": entry.get("title"),
+    }
+    wp_status = entry.get("status")
+    if wp_status == "publish":
+        out["status"] = "publish"
+    elif wp_status:
+        out["status"] = "non_publish"
+    return out
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
