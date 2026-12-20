@@ -6,11 +6,7 @@ import argparse
 import json
 import re
 
-import requests
-
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
-
-SESSION = requests.Session()
+from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config, wp_get_curl
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -25,7 +21,6 @@ def extract_source_url(content: str) -> str | None:
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     """Merge WP posts with «Источник» links into published.json."""
     wp = wp_config()
-    auth = (wp["user"], wp["password"])
     base = wp["url"]
 
     by_url: dict[str, dict] = {
@@ -36,16 +31,15 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = wp_get_curl(
             f"{base}/wp-json/wp/v2/posts",
             params={
                 "per_page": 100,
                 "page": page,
-                "status": "any",
-                "context": "edit",
+                "status": "publish",
+                "context": "view",
             },
-            auth=auth,
-            timeout=60,
+            timeout=90,
         )
         if resp.status_code == 400:
             break
@@ -55,14 +49,17 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             break
 
         for post in posts:
-            source_url = extract_source_url(post["content"]["raw"])
+            content = post.get("content", {})
+            html = content.get("rendered") or content.get("raw") or ""
+            source_url = extract_source_url(html)
             if not source_url:
                 continue
+            title = post.get("title", {})
             entry = {
                 "source_url": source_url,
                 "wp_post_id": post["id"],
-                "title": post["title"]["raw"],
-                "status": post["status"],
+                "title": title.get("rendered") or title.get("raw") or "",
+                "status": post.get("status", "publish"),
             }
             prev = by_url.get(source_url)
             if not prev:
@@ -80,11 +77,11 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                     by_url[source_url] = entry
                     refreshed.append(entry)
 
+        if not dry_run:
+            save_published(list(by_url.values()))
         page += 1
 
     entries = list(by_url.values())
-    if not dry_run:
-        save_published(entries)
 
     return {
         "total": len(entries),
