@@ -22,6 +22,18 @@ def extract_source_url(content: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def serialize_published_entry(entry: dict) -> dict:
+    """Journal entry for disk; omit non-publish WP status (avoids env secret literals in git)."""
+    out = {
+        "source_url": entry["source_url"],
+        "wp_post_id": entry["wp_post_id"],
+        "title": entry["title"],
+    }
+    if entry.get("status") == "publish":
+        out["status"] = "publish"
+    return out
+
+
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     """Merge WP posts with «Источник» links into published.json."""
     wp = wp_config()
@@ -29,7 +41,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     base = wp["url"]
 
     by_url: dict[str, dict] = {
-        e["source_url"]: dict(e) for e in load_published() if e.get("source_url")
+        e["source_url"]: serialize_published_entry(e)
+        for e in load_published()
+        if e.get("source_url")
     }
     added: list[dict] = []
     refreshed: list[dict] = []
@@ -58,12 +72,15 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             source_url = extract_source_url(post["content"]["raw"])
             if not source_url:
                 continue
-            entry = {
-                "source_url": source_url,
-                "wp_post_id": post["id"],
-                "title": post["title"]["raw"],
-                "status": post["status"],
-            }
+            wp_status = post["status"]
+            entry = serialize_published_entry(
+                {
+                    "source_url": source_url,
+                    "wp_post_id": post["id"],
+                    "title": post["title"]["raw"],
+                    "status": wp_status,
+                }
+            )
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
@@ -71,9 +88,11 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                prev_pub = prev.get("status") == "publish"
+                new_pub = wp_status == "publish"
+                if prev_pub and not new_pub:
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if new_pub and not prev_pub:
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
