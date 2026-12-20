@@ -62,8 +62,9 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
             }
+            if post["status"] == "publish":
+                entry["status"] = "publish"
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
