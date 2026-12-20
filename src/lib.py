@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import time
 from pathlib import Path
+from urllib.parse import urlencode
 
+import requests
 import yaml
 from dotenv import load_dotenv
 
@@ -30,6 +34,124 @@ def wp_config() -> dict:
         "status": os.environ.get("WP_POST_STATUS", "publish") or "publish",
         "cta_html": os.environ.get("CTA_HTML", ""),
     }
+
+
+_RETRYABLE = (
+    requests.exceptions.Timeout,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.SSLError,
+)
+
+
+def wp_request(
+    method: str,
+    url: str,
+    *,
+    max_attempts: int = 12,
+    backoff_sec: float = 2.5,
+    **kwargs,
+) -> requests.Response:
+    """HTTP to WordPress with retries for intermittent TLS/handshake timeouts."""
+    kwargs.setdefault("timeout", 25)
+    headers = dict(kwargs.pop("headers", {}) or {})
+    headers.setdefault("Connection", "close")
+    last_exc: BaseException | None = None
+    for attempt in range(max_attempts):
+        try:
+            return requests.request(method, url, headers=headers, **kwargs)
+        except _RETRYABLE as exc:
+            last_exc = exc
+            if attempt + 1 >= max_attempts:
+                raise
+            time.sleep(backoff_sec * (attempt + 1))
+    raise last_exc  # pragma: no cover
+
+
+def wp_get_curl(
+    url: str,
+    *,
+    params: dict | None = None,
+    auth: tuple[str, str] | None = None,
+    timeout: int = 60,
+    max_attempts: int = 12,
+) -> requests.Response:
+    """GET via curl — more reliable than requests for bl-school.com from cloud agents."""
+    query = urlencode(params or {})
+    full_url = f"{url}?{query}" if query else url
+    cmd = ["curl", "-sS", "--max-time", str(timeout), "-w", "\n%{http_code}"]
+    if auth:
+        cmd.extend(["-u", f"{auth[0]}:{auth[1]}"])
+    cmd.append(full_url)
+    last_err = ""
+    for attempt in range(max_attempts):
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        raw = proc.stdout
+        if proc.returncode == 0 and raw.strip():
+            body, _, code_line = raw.rpartition("\n")
+            code = int(code_line.strip() or "0")
+            resp = requests.Response()
+            resp.status_code = code
+            resp._content = body.encode("utf-8")
+            resp.url = full_url
+            if 200 <= code < 300:
+                return resp
+            last_err = f"HTTP {code}"
+        else:
+            last_err = (proc.stderr or "").strip() or f"curl exit {proc.returncode}"
+        if attempt + 1 < max_attempts:
+            time.sleep(2.5 * (attempt + 1))
+    raise requests.exceptions.RequestException(
+        f"wp_get_curl failed after {max_attempts} attempts: {last_err}"
+    )
+
+
+def wp_post_curl(
+    url: str,
+    *,
+    json_body: dict,
+    auth: tuple[str, str],
+    timeout: int = 120,
+    max_attempts: int = 8,
+) -> requests.Response:
+    payload = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+    cmd = [
+        "curl",
+        "-sS",
+        "--max-time",
+        str(timeout),
+        "-w",
+        "\n%{http_code}",
+        "-X",
+        "POST",
+        "-u",
+        f"{auth[0]}:{auth[1]}",
+        "-H",
+        "Content-Type: application/json; charset=utf-8",
+        "--data-binary",
+        "@-",
+        url,
+    ]
+    last_err = ""
+    for attempt in range(max_attempts):
+        proc = subprocess.run(cmd, input=payload, capture_output=True)
+        raw = proc.stdout.decode("utf-8", errors="replace")
+        if proc.returncode == 0 and raw.strip():
+            body, _, code_line = raw.rpartition("\n")
+            code = int(code_line.strip() or "0")
+            resp = requests.Response()
+            resp.status_code = code
+            resp._content = body.encode("utf-8")
+            resp.url = url
+            if 200 <= code < 300:
+                return resp
+            last_err = f"HTTP {code}: {body[:200]}"
+        else:
+            last_err = proc.stderr.decode("utf-8", errors="replace") or f"curl exit {proc.returncode}"
+        if attempt + 1 < max_attempts:
+            time.sleep(2.5 * (attempt + 1))
+    raise requests.exceptions.RequestException(
+        f"wp_post_curl failed after {max_attempts} attempts: {last_err}"
+    )
 
 
 def load_sources() -> list[dict]:

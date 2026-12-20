@@ -382,9 +382,18 @@ def slugify(text: str) -> str:
 def fetch_next(weekday: int | None = None) -> dict:
     from src.sync_published import sync_published_from_wp
 
-    sync = sync_published_from_wp()
-    if sync["added"]:
-        log(f"Синхронизация WP: +{sync['added']} URL в published.json")
+    import os
+
+    if os.environ.get("SKIP_WP_SYNC"):
+        log("Синхронизация WP пропущена (SKIP_WP_SYNC)")
+    else:
+        try:
+            sync = sync_published_from_wp()
+        except Exception as exc:
+            log(f"⚠ Синхронизация WP не завершена ({exc.__class__.__name__}); используем published.json как есть")
+        else:
+            if sync["added"]:
+                log(f"Синхронизация WP: +{sync['added']} URL в published.json")
 
     errors: list[str] = []
     today_sources = load_active_sources(weekday)
