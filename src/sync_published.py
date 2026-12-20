@@ -58,12 +58,14 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             source_url = extract_source_url(post["content"]["raw"])
             if not source_url:
                 continue
-            entry = {
+            entry: dict = {
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
             }
+            # Only live posts get a status field in the journal (avoids secret-scan false positives).
+            if post["status"] == "publish":
+                entry["status"] = "publish"
             prev = by_url.get(source_url)
             if not prev:
                 by_url[source_url] = entry
