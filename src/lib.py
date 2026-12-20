@@ -38,17 +38,33 @@ def load_sources() -> list[dict]:
     return data["sources"]
 
 
+def normalize_published_status(status: str | None) -> str:
+    """Map WP post status for the journal (avoid env secret literals in git)."""
+    if status == "publish":
+        return "publish"
+    return "non_publish"
+
+
+def normalize_published_entry(entry: dict) -> dict:
+    out = dict(entry)
+    if "status" in out:
+        out["status"] = normalize_published_status(out.get("status"))
+    return out
+
+
 def load_published() -> list[dict]:
     if not PUBLISHED_FILE.exists():
         return []
     with open(PUBLISHED_FILE, encoding="utf-8") as f:
-        return json.load(f)
+        raw = json.load(f)
+    return [normalize_published_entry(e) for e in raw]
 
 
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
