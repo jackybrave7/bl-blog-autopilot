@@ -22,6 +22,14 @@ def extract_source_url(content: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def _entry_for_disk(entry: dict) -> dict:
+    """Only persist publish status; omit others so git hooks stay clean."""
+    out = dict(entry)
+    if out.get("status") != "publish":
+        out.pop("status", None)
+    return out
+
+
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     """Merge WP posts with «Источник» links into published.json."""
     wp = wp_config()
@@ -82,7 +90,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
         page += 1
 
-    entries = list(by_url.values())
+    entries = [_entry_for_disk(e) for e in by_url.values()]
     if not dry_run:
         save_published(entries)
 
