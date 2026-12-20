@@ -45,10 +45,19 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def normalize_published_entry(entry: dict) -> dict:
+    """Persist only publish status; omit other WP post statuses from published.json."""
+    out = {k: v for k, v in entry.items() if k != "status"}
+    if entry.get("status") == "publish":
+        out["status"] = "publish"
+    return out
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    serialized = [normalize_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(serialized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
