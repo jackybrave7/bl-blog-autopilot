@@ -5,17 +5,15 @@ from __future__ import annotations
 import json
 import sys
 
-import requests
-
-from src.lib import wp_config
+from src.lib import wp_config, wp_request_timeout, wp_requests_session
 
 
 def main() -> None:
     wp = wp_config()
-    resp = requests.get(
+    resp = wp_requests_session().get(
         f"{wp['url']}/wp-json/wp/v2/users/me",
         auth=(wp["user"], wp["password"]),
-        timeout=20,
+        timeout=wp_request_timeout(),
     )
     if resp.status_code != 200:
         print(json.dumps({"ok": False, "status": resp.status_code, "body": resp.text[:300]}))
