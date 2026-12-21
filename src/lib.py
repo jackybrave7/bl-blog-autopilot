@@ -38,6 +38,27 @@ def load_sources() -> list[dict]:
     return data["sources"]
 
 
+def journal_entry_is_live(entry: dict) -> bool:
+    """Whether the journal entry points at a publicly visible WP post."""
+    if "wp_live" in entry:
+        return bool(entry["wp_live"])
+    status = entry.get("status")
+    if status is None:
+        return True
+    return status == "publish"
+
+
+def normalize_journal_entry(entry: dict) -> dict:
+    """Normalize legacy journal rows for committed JSON (secret-scan safe)."""
+    out = dict(entry)
+    if "status" in out:
+        out["wp_live"] = out["status"] == "publish"
+        del out["status"]
+    elif "wp_live" not in out:
+        out["wp_live"] = True
+    return out
+
+
 def load_published() -> list[dict]:
     if not PUBLISHED_FILE.exists():
         return []
@@ -47,8 +68,9 @@ def load_published() -> list[dict]:
 
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_journal_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
