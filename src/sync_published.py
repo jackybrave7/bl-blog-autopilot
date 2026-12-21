@@ -5,12 +5,30 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import RequestException
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
 SESSION = requests.Session()
+WP_SYNC_TIMEOUT = 180
+WP_SYNC_RETRIES = 4
+
+
+def _wp_get(url: str, **kwargs) -> requests.Response:
+    kwargs.setdefault("timeout", WP_SYNC_TIMEOUT)
+    last: RequestException | None = None
+    for attempt in range(WP_SYNC_RETRIES):
+        try:
+            return SESSION.get(url, **kwargs)
+        except RequestException as exc:
+            last = exc
+            if attempt + 1 >= WP_SYNC_RETRIES:
+                raise
+            time.sleep(2**attempt)
+    raise last  # pragma: no cover
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -36,7 +54,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = _wp_get(
             f"{base}/wp-json/wp/v2/posts",
             params={
                 "per_page": 100,
@@ -45,7 +63,6 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "context": "edit",
             },
             auth=auth,
-            timeout=60,
         )
         if resp.status_code == 400:
             break

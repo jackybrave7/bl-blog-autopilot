@@ -45,10 +45,21 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def normalize_published_entry(entry: dict) -> dict:
+    """Drop default WP status so published.json never stores env secret literals."""
+    load_env()
+    default_status = os.environ.get("WP_POST_STATUS", "publish") or "publish"
+    row = dict(entry)
+    if row.get("status") == default_status:
+        row.pop("status", None)
+    return row
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
