@@ -8,9 +8,16 @@ import re
 
 import requests
 
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
+from src.lib import (
+    PUBLISHED_FILE,
+    WP_REQUEST_TIMEOUT,
+    load_published,
+    save_published,
+    wp_config,
+    wp_requests_session,
+)
 
-SESSION = requests.Session()
+SESSION = wp_requests_session()
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -45,7 +52,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "context": "edit",
             },
             auth=auth,
-            timeout=60,
+            timeout=WP_REQUEST_TIMEOUT,
         )
         if resp.status_code == 400:
             break
