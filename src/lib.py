@@ -45,10 +45,20 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def _scrub_published_entry(entry: dict) -> dict:
+    """Omit default WP status so published.json stays commit-safe."""
+    out = dict(entry)
+    default_status = os.environ.get("WP_POST_STATUS", "publish") or "publish"
+    if out.get("status") == default_status:
+        out.pop("status", None)
+    return out
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    cleaned = [_scrub_published_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(cleaned, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
