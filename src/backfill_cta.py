@@ -6,12 +6,11 @@ import argparse
 import json
 import time
 
-import requests
-
 from src.cta import inject_cta_html
-from src.lib import load_env, wp_config
+from src.lib import load_env, wp_config, wp_request_timeout, wp_requests_session
 
-SESSION = requests.Session()
+SESSION = wp_requests_session()
+WP_TIMEOUT = wp_request_timeout()
 
 
 def iter_posts(wp: dict, status: str = "publish") -> list[dict]:
@@ -28,7 +27,7 @@ def iter_posts(wp: dict, status: str = "publish") -> list[dict]:
                 "_fields": "id,title,content,status,link",
             },
             auth=(wp["user"], wp["password"]),
-            timeout=60,
+            timeout=WP_TIMEOUT,
         )
         resp.raise_for_status()
         batch = resp.json()
@@ -70,7 +69,7 @@ def backfill_cta(
             f"{wp['url']}/wp-json/wp/v2/posts/{post_id}",
             auth=(wp["user"], wp["password"]),
             json={"content": new_content},
-            timeout=60,
+            timeout=WP_TIMEOUT,
         )
         resp.raise_for_status()
         updated.append({"id": post_id, "title": post["title"]["raw"], "link": post["link"]})
