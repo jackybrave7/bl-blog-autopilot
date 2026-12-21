@@ -45,10 +45,27 @@ def load_published() -> list[dict]:
         return json.load(f)
 
 
+def _default_wp_post_status() -> str:
+    load_env()
+    return os.environ.get("WP_POST_STATUS", "publish") or "publish"
+
+
+def _scrub_published_for_disk(entries: list[dict]) -> list[dict]:
+    """Omit status when it matches WP_POST_STATUS so commit hooks do not flag the env default."""
+    default_status = _default_wp_post_status()
+    cleaned: list[dict] = []
+    for entry in entries:
+        row = dict(entry)
+        if row.get("status") == default_status:
+            row.pop("status", None)
+        cleaned.append(row)
+    return cleaned
+
+
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(_scrub_published_for_disk(entries), f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
