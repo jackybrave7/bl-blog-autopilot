@@ -6,8 +6,11 @@ import json
 import os
 from pathlib import Path
 
+import requests
 import yaml
 from dotenv import load_dotenv
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -15,6 +18,23 @@ DATA_DIR = ROOT / "data"
 PENDING_DIR = DATA_DIR / "pending"
 PUBLISHED_FILE = DATA_DIR / "published.json"
 SKIPPED_FILE = DATA_DIR / "skipped.json"
+
+# Slow TLS handshakes to bl-school.com are common; split connect vs read timeouts.
+WP_REQUEST_TIMEOUT = (30, 120)
+
+
+def wp_requests_session() -> requests.Session:
+    session = requests.Session()
+    retry = Retry(
+        total=5,
+        connect=5,
+        read=3,
+        backoff_factor=2,
+        status_forcelist=[502, 503, 504],
+        allowed_methods=["GET", "POST", "PUT"],
+    )
+    session.mount("https://", HTTPAdapter(max_retries=retry))
+    return session
 
 
 def load_env() -> None:
