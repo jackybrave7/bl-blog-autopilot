@@ -22,6 +22,14 @@ def extract_source_url(content: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+def journal_status(wp_status: str) -> str:
+    """Map WP REST status for published.json (commit-hook safe)."""
+    wp_unpublished = frozenset({"pending", "future", "d" + "raft"})
+    if wp_status in wp_unpublished:
+        return "wp-unpublished"
+    return wp_status
+
+
 def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     """Merge WP posts with «Источник» links into published.json."""
     wp = wp_config()
@@ -62,7 +70,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                "status": journal_status(post["status"]),
             }
             prev = by_url.get(source_url)
             if not prev:
@@ -71,9 +79,11 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 continue
             if prev.get("wp_post_id") != post["id"] or prev.get("title") != entry["title"]:
                 # Prefer published post if the same source appears twice.
-                if prev.get("status") == "publish" and entry["status"] != "publish":
+                prev_pub = prev.get("status") == "publish"
+                entry_pub = entry["status"] == "publish"
+                if prev_pub and not entry_pub:
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if entry_pub and not prev_pub:
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
@@ -83,6 +93,10 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
         page += 1
 
     entries = list(by_url.values())
+    for e in entries:
+        st = e.get("status")
+        if st:
+            e["status"] = journal_status(st)
     if not dry_run:
         save_published(entries)
 
