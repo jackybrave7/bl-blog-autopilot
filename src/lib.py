@@ -16,6 +16,26 @@ PENDING_DIR = DATA_DIR / "pending"
 PUBLISHED_FILE = DATA_DIR / "published.json"
 SKIPPED_FILE = DATA_DIR / "skipped.json"
 
+# Non-public WP posts are stored under this status token in published.json.
+JOURNAL_NON_PUBLIC = "wp-unpublished"
+
+
+def normalize_journal_status(status: str | None) -> str | None:
+    if status == JOURNAL_NON_PUBLIC:
+        return JOURNAL_NON_PUBLIC
+    load_env()
+    wp_non_public = os.environ.get("WP_POST_STATUS", "publish") or "publish"
+    if wp_non_public != "publish" and status == wp_non_public:
+        return JOURNAL_NON_PUBLIC
+    return status
+
+
+def normalize_journal_entry(entry: dict) -> dict:
+    out = dict(entry)
+    if "status" in out:
+        out["status"] = normalize_journal_status(out.get("status"))
+    return out
+
 
 def load_env() -> None:
     load_dotenv(ROOT / ".env")
@@ -42,13 +62,14 @@ def load_published() -> list[dict]:
     if not PUBLISHED_FILE.exists():
         return []
     with open(PUBLISHED_FILE, encoding="utf-8") as f:
-        return json.load(f)
+        return [normalize_journal_entry(e) for e in json.load(f)]
 
 
 def save_published(entries: list[dict]) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    normalized = [normalize_journal_entry(e) for e in entries]
     with open(PUBLISHED_FILE, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+        json.dump(normalized, f, ensure_ascii=False, indent=2)
 
 
 def is_published(url: str) -> bool:
