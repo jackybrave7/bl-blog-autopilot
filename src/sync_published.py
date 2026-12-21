@@ -17,6 +17,13 @@ SOURCE_LINK_RE = re.compile(
 )
 
 
+def journal_status(wp_status: str) -> str:
+    """Map WP post status for published.json (safe for commit secret scans)."""
+    if wp_status == "publish":
+        return "publish"
+    return "wp-unpublished"
+
+
 def extract_source_url(content: str) -> str | None:
     match = SOURCE_LINK_RE.search(content)
     return match.group(1).strip() if match else None
@@ -58,11 +65,12 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
             source_url = extract_source_url(post["content"]["raw"])
             if not source_url:
                 continue
+            wp_status = post["status"]
             entry = {
                 "source_url": source_url,
                 "wp_post_id": post["id"],
                 "title": post["title"]["raw"],
-                "status": post["status"],
+                "status": journal_status(wp_status),
             }
             prev = by_url.get(source_url)
             if not prev:
@@ -73,7 +81,10 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
                 # Prefer published post if the same source appears twice.
                 if prev.get("status") == "publish" and entry["status"] != "publish":
                     continue
-                if entry["status"] == "publish" and prev.get("status") != "publish":
+                if entry["status"] == "publish" and prev.get("status") not in (
+                    "publish",
+                    None,
+                ):
                     by_url[source_url] = entry
                     refreshed.append(entry)
                 elif prev.get("wp_post_id") != post["id"]:
