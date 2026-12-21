@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from pathlib import Path
 
+import requests
 import yaml
 from dotenv import load_dotenv
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -30,6 +34,35 @@ def wp_config() -> dict:
         "status": os.environ.get("WP_POST_STATUS", "publish") or "publish",
         "cta_html": os.environ.get("CTA_HTML", ""),
     }
+
+
+def wp_request_timeout() -> tuple[float, float]:
+    """Connect and read timeouts for WordPress REST calls (IPv6 to WP often hangs)."""
+    load_env()
+    raw = os.environ.get("WP_REQUEST_TIMEOUT", "30,120")
+    parts = [float(part.strip()) for part in raw.split(",") if part.strip()]
+    if len(parts) == 1:
+        return (parts[0], parts[0])
+    return (parts[0], parts[1])
+
+
+def wp_requests_session() -> requests.Session:
+    """Session for bl-school.com: prefer IPv4 and retry transient failures."""
+    import requests.packages.urllib3.util.connection as urllib3_cn
+
+    urllib3_cn.allowed_gai_family = lambda: socket.AF_INET  # type: ignore[assignment]
+
+    session = requests.Session()
+    retry = Retry(
+        total=5,
+        backoff_factor=1.5,
+        status_forcelist=[502, 503, 504],
+        allowed_methods=["GET", "POST"],
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
 
 
 def load_sources() -> list[dict]:

@@ -9,15 +9,21 @@ import mimetypes
 import re
 from pathlib import Path
 
-import requests
 from bs4 import BeautifulSoup
 
 from src.cta import build_cta_html
 from src.content_filter import ensure_allowed
 from src.content_focus import ensure_focus_allowed
-from src.lib import mark_published, wp_config, is_published
+from src.lib import (
+    is_published,
+    mark_published,
+    wp_config,
+    wp_request_timeout,
+    wp_requests_session,
+)
 
-SESSION = requests.Session()
+SESSION = wp_requests_session()
+WP_TIMEOUT = wp_request_timeout()
 MORE_TAG = "<!--more-->"
 
 
@@ -143,7 +149,7 @@ def upload_media(file_path: Path, wp: dict) -> tuple[int, str]:
                 "Content-Type": mime,
             },
             data=f.read(),
-            timeout=60,
+            timeout=WP_TIMEOUT,
         )
     resp.raise_for_status()
     media = resp.json()
@@ -269,7 +275,7 @@ def ensure_published(wp: dict, post: dict) -> dict:
         f"{wp['url']}/wp-json/wp/v2/posts/{post_id}",
         auth=(wp["user"], wp["password"]),
         json={"status": "publish"},
-        timeout=60,
+        timeout=WP_TIMEOUT,
     )
     resp.raise_for_status()
     published = resp.json()
@@ -358,7 +364,7 @@ def publish(
         f"{wp['url']}/wp-json/wp/v2/posts",
         auth=(wp["user"], wp["password"]),
         json=payload,
-        timeout=60,
+        timeout=WP_TIMEOUT,
     )
     resp.raise_for_status()
     post = ensure_published(wp, resp.json())
@@ -413,7 +419,7 @@ def update_post(
         f"{wp['url']}/wp-json/wp/v2/posts/{post_id}",
         auth=(wp["user"], wp["password"]),
         json=payload,
-        timeout=60,
+        timeout=WP_TIMEOUT,
     )
     resp.raise_for_status()
     post = resp.json()
