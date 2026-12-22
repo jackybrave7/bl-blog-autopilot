@@ -5,12 +5,27 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 
 import requests
+from requests.exceptions import RequestException
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
 
 SESSION = requests.Session()
+
+
+def _wp_get_with_retry(url: str, *, auth: tuple[str, str], params: dict, attempts: int = 5) -> requests.Response:
+    last_exc: RequestException | None = None
+    for i in range(attempts):
+        try:
+            return SESSION.get(url, params=params, auth=auth, timeout=60)
+        except RequestException as exc:
+            last_exc = exc
+            if i + 1 < attempts:
+                time.sleep(min(2**i, 16))
+    assert last_exc is not None
+    raise last_exc
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -35,18 +50,32 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     refreshed: list[dict] = []
 
     page = 1
+    sync_failed = False
     while True:
-        resp = SESSION.get(
-            f"{base}/wp-json/wp/v2/posts",
-            params={
-                "per_page": 100,
-                "page": page,
-                "status": "any",
-                "context": "edit",
-            },
-            auth=auth,
-            timeout=60,
-        )
+        try:
+            resp = _wp_get_with_retry(
+                f"{base}/wp-json/wp/v2/posts",
+                auth=auth,
+                params={
+                    "per_page": 100,
+                    "page": page,
+                    "status": "any",
+                    "context": "edit",
+                },
+            )
+        except RequestException:
+            sync_failed = True
+            print(
+                json.dumps(
+                    {
+                        "warning": "wp_sync_aborted",
+                        "message": f"Не удалось синхронизировать WP (страница {page}); используем published.json как есть",
+                    },
+                    ensure_ascii=False,
+                ),
+                flush=True,
+            )
+            break
         if resp.status_code == 400:
             break
         resp.raise_for_status()
@@ -83,7 +112,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
         page += 1
 
     entries = list(by_url.values())
-    if not dry_run:
+    if not dry_run and not sync_failed:
         save_published(entries)
 
     return {
@@ -94,6 +123,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
         "refreshed_posts": refreshed,
         "file": str(PUBLISHED_FILE),
         "dry_run": dry_run,
+        "sync_failed": sync_failed,
     }
 
 
