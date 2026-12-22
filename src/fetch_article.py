@@ -423,13 +423,19 @@ def fetch_next(weekday: int | None = None) -> dict:
                 continue
             if not title:
                 title = title_from_feed
+            plain_body = html_to_plain(content_html)
+            if len(plain_body) < 400:
+                reason = f"слишком короткий текст ({len(plain_body)} симв.), вероятно paywall"
+                log(f"  ⊘ {reason}")
+                mark_skipped(url, reason, "paywall", title or title_from_feed)
+                continue
             blocked = find_blocked_topic(title_from_feed, title, content_html)
             if blocked:
                 category, label, keyword = blocked
                 log(f"  ⊘ стоп-тема «{label}»: {keyword}")
                 mark_skipped(url, f"{label}: {keyword}", category, title or title_from_feed)
                 continue
-            focus_score, focus_skip = score_text(title_from_feed, title, html_to_plain(content_html))
+            focus_score, focus_skip = score_text(title_from_feed, title, plain_body)
             if focus_skip:
                 log(f"  ⊘ {focus_skip}")
                 mark_skipped(url, focus_skip, "off-topic", title or title_from_feed)
