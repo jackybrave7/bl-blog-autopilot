@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
+import requests
 import yaml
 from dotenv import load_dotenv
+
+_WP_SESSION = requests.Session()
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = ROOT / "config"
@@ -21,10 +25,34 @@ def load_env() -> None:
     load_dotenv(ROOT / ".env")
 
 
+def wp_request(
+    method: str,
+    url: str,
+    *,
+    attempts: int = 8,
+    **kwargs,
+) -> requests.Response:
+    """HTTP call to WordPress with retries on transient SSL/network errors."""
+    last_exc: Exception | None = None
+    for i in range(attempts):
+        try:
+            return _WP_SESSION.request(method, url, **kwargs)
+        except requests.RequestException as exc:
+            last_exc = exc
+            if i + 1 < attempts:
+                time.sleep(min(2**i, 20))
+    assert last_exc is not None
+    raise last_exc
+
+
 def wp_config() -> dict:
+    import re
+
     load_env()
+    url = os.environ["WP_URL"].rstrip("/")
+    url = re.sub(r"^(https?://)www\.", r"\1", url)
     return {
-        "url": os.environ["WP_URL"].rstrip("/"),
+        "url": url,
         "user": os.environ["WP_USER"],
         "password": os.environ["WP_APP_PASSWORD"].replace(" ", ""),
         "status": os.environ.get("WP_POST_STATUS", "publish") or "publish",

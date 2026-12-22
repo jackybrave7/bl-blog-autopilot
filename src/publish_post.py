@@ -15,9 +15,7 @@ from bs4 import BeautifulSoup
 from src.cta import build_cta_html
 from src.content_filter import ensure_allowed
 from src.content_focus import ensure_focus_allowed
-from src.lib import mark_published, wp_config, is_published
-
-SESSION = requests.Session()
+from src.lib import is_published, mark_published, wp_config, wp_request
 MORE_TAG = "<!--more-->"
 
 
@@ -135,7 +133,8 @@ def upload_media(file_path: Path, wp: dict) -> tuple[int, str]:
     mime, _ = mimetypes.guess_type(file_path.name)
     mime = mime or "image/jpeg"
     with open(file_path, "rb") as f:
-        resp = SESSION.post(
+        resp = wp_request(
+            "POST",
             f"{wp['url']}/wp-json/wp/v2/media",
             auth=(wp["user"], wp["password"]),
             headers={
@@ -265,7 +264,8 @@ def ensure_published(wp: dict, post: dict) -> dict:
     if post.get("status") == "publish":
         return post
     post_id = int(post["id"])
-    resp = SESSION.post(
+    resp = wp_request(
+        "POST",
         f"{wp['url']}/wp-json/wp/v2/posts/{post_id}",
         auth=(wp["user"], wp["password"]),
         json={"status": "publish"},
@@ -354,7 +354,8 @@ def publish(
             "Используйте --update <post_id> или удалите дубликат."
         )
 
-    resp = SESSION.post(
+    resp = wp_request(
+        "POST",
         f"{wp['url']}/wp-json/wp/v2/posts",
         auth=(wp["user"], wp["password"]),
         json=payload,
@@ -409,7 +410,8 @@ def update_post(
     payload.pop("status", None)
     has_read_more = payload.pop("_has_read_more", False)
 
-    resp = SESSION.post(
+    resp = wp_request(
+        "POST",
         f"{wp['url']}/wp-json/wp/v2/posts/{post_id}",
         auth=(wp["user"], wp["password"]),
         json=payload,
