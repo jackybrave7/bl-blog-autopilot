@@ -23,8 +23,9 @@ def load_env() -> None:
 
 def wp_config() -> dict:
     load_env()
+    url = os.environ["WP_URL"].rstrip("/").replace("://www.", "://")
     return {
-        "url": os.environ["WP_URL"].rstrip("/"),
+        "url": url,
         "user": os.environ["WP_USER"],
         "password": os.environ["WP_APP_PASSWORD"].replace(" ", ""),
         "status": os.environ.get("WP_POST_STATUS", "publish") or "publish",
