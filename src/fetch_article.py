@@ -105,6 +105,29 @@ def html_to_plain(html: str) -> str:
     return soup.get_text(" ", strip=True)
 
 
+MIN_ARTICLE_PLAIN_CHARS = 400
+
+
+def short_article_skip_reason(content_html: str) -> str | None:
+    """Reject paywalled teasers and empty pages before download."""
+    plain = html_to_plain(content_html)
+    if len(plain) >= MIN_ARTICLE_PLAIN_CHARS:
+        return None
+    blob = f"{plain} {content_html}".lower()
+    if any(
+        marker in blob
+        for marker in (
+            "members only",
+            "membership-content",
+            "access-restricted",
+            "subscribe to read",
+            "sign in to read",
+        )
+    ):
+        return "paywall (members only)"
+    return f"слишком короткий текст ({len(plain)} символов, нужно ≥{MIN_ARTICLE_PLAIN_CHARS})"
+
+
 def fullsize_image_url(url: str) -> str:
     url = re.sub(r"/size/w\d+/", "/", url)
     # WordPress.com / Illustration Age: ?w=700 → full path
@@ -383,6 +406,8 @@ def fetch_next(weekday: int | None = None) -> dict:
     from src.sync_published import sync_published_from_wp
 
     sync = sync_published_from_wp()
+    if sync.get("sync_aborted"):
+        log(f"⚠ Синхронизация WP прервана ({sync['sync_aborted']}), журнал частично обновлён")
     if sync["added"]:
         log(f"Синхронизация WP: +{sync['added']} URL в published.json")
 
@@ -423,6 +448,11 @@ def fetch_next(weekday: int | None = None) -> dict:
                 continue
             if not title:
                 title = title_from_feed
+            short_reason = short_article_skip_reason(content_html)
+            if short_reason:
+                log(f"  ⊘ {short_reason}")
+                mark_skipped(url, short_reason, "paywall", title or title_from_feed)
+                continue
             blocked = find_blocked_topic(title_from_feed, title, content_html)
             if blocked:
                 category, label, keyword = blocked

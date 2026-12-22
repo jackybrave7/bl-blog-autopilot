@@ -22,9 +22,11 @@ def load_env() -> None:
 
 
 def wp_config() -> dict:
+    from src.wp_http import normalize_wp_url
+
     load_env()
     return {
-        "url": os.environ["WP_URL"].rstrip("/"),
+        "url": normalize_wp_url(os.environ["WP_URL"]),
         "user": os.environ["WP_USER"],
         "password": os.environ["WP_APP_PASSWORD"].replace(" ", ""),
         "status": os.environ.get("WP_POST_STATUS", "publish") or "publish",

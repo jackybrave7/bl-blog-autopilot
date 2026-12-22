@@ -9,6 +9,7 @@ import re
 import requests
 
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
+from src.wp_http import wp_request
 
 SESSION = requests.Session()
 SOURCE_LINK_RE = re.compile(
@@ -35,18 +36,25 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
     refreshed: list[dict] = []
 
     page = 1
+    sync_aborted: str | None = None
     while True:
-        resp = SESSION.get(
-            f"{base}/wp-json/wp/v2/posts",
-            params={
-                "per_page": 100,
-                "page": page,
-                "status": "any",
-                "context": "edit",
-            },
-            auth=auth,
-            timeout=60,
-        )
+        try:
+            resp = wp_request(
+                SESSION,
+                "GET",
+                f"{base}/wp-json/wp/v2/posts",
+                params={
+                    "per_page": 100,
+                    "page": page,
+                    "status": "any",
+                    "context": "edit",
+                },
+                auth=auth,
+                timeout=90,
+            )
+        except requests.RequestException as exc:
+            sync_aborted = f"page {page}: {exc.__class__.__name__}"
+            break
         if resp.status_code == 400:
             break
         resp.raise_for_status()
@@ -94,6 +102,7 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
         "refreshed_posts": refreshed,
         "file": str(PUBLISHED_FILE),
         "dry_run": dry_run,
+        "sync_aborted": sync_aborted,
     }
 
 
