@@ -5,12 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
-
 import requests
 
-from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
-
-SESSION = requests.Session()
+from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config, wp_request
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
@@ -36,15 +33,16 @@ def sync_published_from_wp(*, dry_run: bool = False) -> dict:
 
     page = 1
     while True:
-        resp = SESSION.get(
+        resp = wp_request(
+            "GET",
             f"{base}/wp-json/wp/v2/posts",
+            auth=auth,
             params={
                 "per_page": 100,
                 "page": page,
                 "status": "any",
                 "context": "edit",
             },
-            auth=auth,
             timeout=60,
         )
         if resp.status_code == 400:

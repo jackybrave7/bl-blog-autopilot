@@ -26,6 +26,15 @@ def load_stop_topics() -> dict[str, dict]:
     return data.get("topics", {})
 
 
+def _keyword_matches(kw: str, blob: str) -> bool:
+    """Whole-token match for Latin and Cyrillic keys (avoids «election» in «selection», «гей» in «гейзер»)."""
+    if re.search(r"[a-z]", kw):
+        return bool(re.search(rf"(?<![a-z]){re.escape(kw)}(?![a-z])", blob))
+    if re.search(r"[а-яё]", kw):
+        return bool(re.search(rf"(?<![а-яё]){re.escape(kw)}(?![а-яё])", blob))
+    return kw in blob
+
+
 def _normalize(text: str) -> str:
     text = html.unescape(text)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -43,7 +52,9 @@ def find_blocked_topic(*texts: str) -> tuple[str, str, str] | None:
         label = meta.get("label", category)
         for keyword in meta.get("keywords", []):
             kw = keyword.lower().replace("ё", "е")
-            if kw and kw in blob:
+            if not kw:
+                continue
+            if _keyword_matches(kw, blob):
                 return category, label, keyword
     return None
 
