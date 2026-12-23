@@ -9,15 +9,13 @@ import mimetypes
 import re
 from pathlib import Path
 
-import requests
 from bs4 import BeautifulSoup
 
 from src.cta import build_cta_html
 from src.content_filter import ensure_allowed
 from src.content_focus import ensure_focus_allowed
 from src.lib import mark_published, wp_config, is_published
-
-SESSION = requests.Session()
+from src.wp_http import SESSION
 MORE_TAG = "<!--more-->"
 
 

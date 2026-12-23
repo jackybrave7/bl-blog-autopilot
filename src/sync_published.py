@@ -6,11 +6,8 @@ import argparse
 import json
 import re
 
-import requests
-
 from src.lib import PUBLISHED_FILE, load_published, save_published, wp_config
-
-SESSION = requests.Session()
+from src.wp_http import SESSION
 SOURCE_LINK_RE = re.compile(
     r'Источник:\s*<a\s+href="([^"]+)"',
     re.IGNORECASE,
